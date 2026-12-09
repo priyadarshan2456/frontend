@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loco Sync • Live GPS & Multimodal Transit</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono for GPS coordinates -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        navy: {
+                            950: '#060D1A',
+                            900: '#0B172A',
+                            800: '#132440',
+                            700: '#1E355C',
+                        },
+                        sync: {
+                            teal: '#0D9488',
+                            emerald: '#10B981',
+                            cyan: '#06B6D4',
+                        }
+                    },
+                    boxShadow: {
+                        'soft': '0 10px 30px -5px rgba(11, 23, 42, 0.08)',
+                        'floating': '0 20px 40px -10px rgba(6, 13, 26, 0.22)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom subtle scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.6);
+        }
+
+        /* GPS Radar Pulse Animation */
+        @keyframes gpsPulse {
+            0% {
+                transform: scale(0.8);
+                opacity: 0.85;
+            }
+            100% {
+                transform: scale(2.8);
+                opacity: 0;
+            }
+        }
+        .animate-gps-pulse {
+            animation: gpsPulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+        }
+
+        @keyframes radarSweep {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .animate-radar-sweep {
+            animation: radarSweep 4s linear infinite;
+        }
+
+        /* Prevent pull-to-refresh on mobile map drag */
+        #mapContainer {
+            touch-action: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- ==================== 1. TOP BRANDING & LIVE GPS HEADER ==================== -->
+    <header class="bg-navy-900 text-white px-4 py-3 sm:px-6 flex items-center justify-between border-b border-navy-800 z-30 shrink-0 shadow-md">
+        <div class="flex items-center gap-3">
+            <!-- Loco Sync Logo Emblem -->
+            <div class="relative w-10 h-10 rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                <i data-lucide="navigation" class="w-5 h-5 text-navy-950 fill-navy-950 transform rotate-12"></i>
+                <span class="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 border-2 border-navy-900 animate-pulse"></span>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-extrabold text-lg sm:text-xl tracking-tight leading-none">
+                        LOCO <span class="text-emerald-400">SYNC</span>
+                    </h1>
+                    <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-navy-800 text-cyan-300 border border-cyan-500/30">
+                        Chennai Transit Grid
+                    </span>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs text-slate-300 mt-1">
+                    <i data-lucide="map-pin" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                    <span id="currentLocationLabel" class="truncate max-w-[200px] sm:max-w-xs font-medium">Melakottaiyur • Vandalur–Kelambakkam Rd</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right GPS Status Pill & Live Sync Share Button -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <!-- Live GPS Telemetry Pill -->
+            <div id="gpsStatusBadge" onclick="triggerGpsRecalibration()" class="cursor-pointer bg-navy-800/90 hover:bg-navy-700 transition border border-emerald-500/30 rounded-full px-3 py-1.5 flex items-center gap-2">
+                <span class="relative flex h-2.5 w-2.5">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                </span>
+                <div class="text-left leading-tight">
+                    <div class="text-[11px] font-bold text-emerald-400 tracking-wide">GPS ACTIVE • ±4m</div>
+                    <div id="userCoordsDisplay" class="hidden md:block font-mono text-[10px] text-slate-400">12.8398° N, 80.1372° E</div>
+                </div>
+            </div>
+
+            <!-- Share Live Sync Trip -->
+            <button onclick="openShareModal()" class="bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-navy-950 font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition shadow-lg shadow-emerald-500/20">
+                <i data-lucide="radio" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">Live Sync</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN RESPONSIVE WORKSPACE ==================== -->
+    <main class="flex-1 flex flex-col lg:flex-row relative overflow-hidden">
+
+        <!-- ==================== LEFT/TOP: INTERACTIVE MAP + FLOATING PLANNER ==================== -->
+        <section class="relative flex-1 h-[54%] lg:h-full bg-slate-900 overflow-hidden flex flex-col">
+
+            <!-- Floating Unified Search & Route Planner Card (Chennai One Style) -->
+            <div class="absolute top-3 left-3 right-3 sm:left-4 sm:right-4 lg:max-w-lg z-20 pointer-events-auto">
+                <div class="bg-white/95 backdrop-blur-md rounded-2xl shadow-floating border border-slate-200/80 p-3 sm:p-3.5">
+                    <!-- Collapse/Expand Header on small screens -->
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                            <i data-lucide="compass" class="w-3.5 h-3.5 text-teal-600"></i>
+                            Where are you heading?
+                        </span>
+                        <button onclick="togglePlannerCompact()" id="plannerToggleBtn" class="text-xs font-semibold text-teal-700 hover:text-teal-800 px-2 py-0.5 rounded-lg bg-teal-50">
+                            Hide Planner
+                        </button>
+                    </div>
+
+                    <!-- Route Inputs -->
+                    <div id="plannerBody" class="space-y-2 transition-all">
+                        <div class="relative flex items-center gap-2">
+                            <!-- Vertical Connector Line & Dots -->
+                            <div class="flex flex-col items-center justify-center w-5 shrink-0">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20"></span>
+                                <span class="w-0.5 h-6 bg-slate-300 my-0.5"></span>
+                                <span class="w-2.5 h-2.5 rounded-sm bg-navy-900 ring-4 ring-navy-900/15"></span>
+                            </div>
+
+                            <div class="flex-1 space-y-1.5">
+                                <!-- FROM Input -->
+                                <div class="relative">
+                                    <input id="fromInput" type="text" value="Melakottaiyur (Current GPS)"
+                                        class="w-full bg-slate-100/90 hover:bg-slate-100 focus:bg-white text-xs sm:text-sm font-semibold text-slate-800 rounded-xl px-3 py-2 pr-8 border border-transparent focus:border-teal-500 focus:outline-none transition"
+                                        placeholder="Origin stop or GPS location">
+                                    <button onclick="useCurrentGpsOrigin()" title="Use Live GPS" class="absolute right-2 top-1/2 -translate-y-1/2 text-teal-600 hover:text-teal-700 p-1">
+                                        <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+
+                                <!-- TO Input -->
+                                <div class="relative">
+                                    <input id="toInput" type="text" value="Tambaram Sanatorium / Railway Stn"
+                                        class="w-full bg-slate-100/90 hover:bg-slate-100 focus:bg-white text-xs sm:text-sm font-semibold text-slate-800 rounded-xl px-3 py-2 pr-8 border border-transparent focus:border-teal-500 focus:outline-none transition"
+                                        placeholder="Search Chennai hub, metro, or bus stop...">
+                                    <button onclick="clearDestination()" title="Clear" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
+                                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Quick Swap Button -->
+                            <button onclick="swapLocations()" title="Swap Origin & Destination"
+                                class="p-2.5 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 border border-slate-200/80 active:scale-90 transition shrink-0">
+                                <i data-lucide="arrow-up-down" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- Popular Chennai Transit Hubs Quick Chips -->
+                        <div class="flex items-center gap-1.5 overflow-x-auto pt-1 pb-0.5 no-scrollbar">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase shrink-0">Hubs:</span>
+                            <button onclick="selectHub('Tambaram Junction')" class="hub-chip shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-navy-900 hover:text-white text-slate-700 transition">Tambaram</button>
+                            <button onclick="selectHub('Kelambakkam Hub')" class="hub-chip shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-navy-900 hover:text-white text-slate-700 transition">Kelambakkam</button>
+                            <button onclick="selectHub('Guindy Metro & Rail')" class="hub-chip shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-navy-900 hover:text-white text-slate-700 transition">Guindy</button>
+                            <button onclick="selectHub('Chennai Central')" class="hub-chip shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-navy-900 hover:text-white text-slate-700 transition">Chennai Central</button>
+                            <button onclick="selectHub('T. Nagar Bus Terminus')" class="hub-chip shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-navy-900 hover:text-white text-slate-700 transition">T. Nagar</button>
+                            <button onclick="selectHub('OMR Sholinganallur IT')" class="hub-chip shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-navy-900 hover:text-white text-slate-700 transition">OMR IT Corridor</button>
+                        </div>
+                    </div>
+
+                    <!-- Multimodal Transit Filter Pills -->
+                    <div class="flex items-center gap-1.5 overflow-x-auto mt-2.5 pt-2.5 border-t border-slate-100">
+                        <button data-mode="ALL" onclick="setTransitFilter('ALL')" class="mode-pill active shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white shadow-sm transition">
+                            <i data-lucide="layers" class="w-3.5 h-3.5"></i> All Modes
+                        </button>
+                        <button data-mode="BUS" onclick="setTransitFilter('BUS')" class="mode-pill shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition">
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> MTC Bus
+                        </button>
+                        <button data-mode="METRO" onclick="setTransitFilter('METRO')" class="mode-pill shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-800 transition">
+                            <span class="w-2 h-2 rounded-full bg-sky-500"></span> Chennai Metro
+                        </button>
+                        <button data-mode="RAIL" onclick="setTransitFilter('RAIL')" class="mode-pill shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 transition">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Suburban Rail
+                        </button>
+                        <button id="radarToggleBtn" onclick="toggleGpsRadar()" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition">
+                            <i data-lucide="radar" class="w-3.5 h-3.5 text-teal-600"></i> GPS Radar
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Interactive Vector City Map Canvas -->
+            <div id="mapContainer" class="relative w-full h-full bg-[#091324] cursor-grab active:cursor-grabbing">
+                <canvas id="transitCanvas" class="w-full h-full block"></canvas>
+
+                <!-- Floating Map Legend & Zoom Controls (Bottom Right of Map) -->
+                <div class="absolute bottom-3 right-3 z-20 flex flex-col gap-2 items-end">
+                    <!-- Quick Recenter GPS Button -->
+                    <button onclick="recenterToUser()" title="Center on My Live GPS" class="bg-white hover:bg-slate-50 text-navy-900 p-2.5 rounded-xl shadow-lg border border-slate-200 active:scale-95 transition flex items-center gap-1.5 text-xs font-bold">
+                        <i data-lucide="crosshair" class="w-4 h-4 text-teal-600"></i>
+                        <span class="hidden sm:inline">My GPS</span>
+                    </button>
+
+                    <!-- Zoom In / Out -->
+                    <div class="bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden flex flex-col">
+                        <button onclick="adjustZoom(0.15)" class="p-2.5 hover:bg-slate-100 text-slate-700 border-b border-slate-100 transition">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="adjustZoom(-0.15)" class="p-2.5 hover:bg-slate-100 text-slate-700 transition">
+                            <i data-lucide="minus" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Floating Live Selected Vehicle Telemetry Card (Appears when clicking a moving vehicle on the map) -->
+                <div id="vehicleTelemetryCard" class="hidden absolute bottom-3 left-3 right-16 sm:right-auto sm:w-80 z-20 bg-navy-900/95 backdrop-blur-md text-white rounded-2xl p-3.5 shadow-floating border border-slate-700/80 transition-all">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <div id="telModeBadge" class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 font-extrabold text-xs">
+                                55K
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-1.5">
+                                    <h3 id="telTitle" class="font-bold text-sm">MTC Route 55K</h3>
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">LIVE GPS</span>
+                                </div>
+                                <p id="telRoute" class="text-[11px] text-slate-300">Kelambakkam ↔ Tambaram</p>
+                            </div>
+                        </div>
+                        <button onclick="closeVehicleTelemetry()" class="text-slate-400 hover:text-white p-1">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-slate-800 text-center">
+                        <div class="bg-navy-800/80 rounded-lg p-1.5">
+                            <div class="text-[10px] text-slate-400">Speed</div>
+                            <div id="telSpeed" class="font-mono text-xs font-bold text-cyan-300">38 km/h</div>
+                        </div>
+                        <div class="bg-navy-800/80 rounded-lg p-1.5">
+                            <div class="text-[10px] text-slate-400">ETA Stop</div>
+                            <div id="telEta" class="font-mono text-xs font-bold text-emerald-400">2 mins</div>
+                        </div>
+                        <div class="bg-navy-800/80 rounded-lg p-1.5">
+                            <div class="text-[10px] text-slate-400">Crowd</div>
+                            <div id="telCrowd" class="text-xs font-bold text-amber-300">Moderate</div>
+                        </div>
+                    </div>
+
+                    <div class="mt-2.5 flex items-center justify-between text-[11px]">
+                        <span class="text-slate-400 truncate">Next: <strong id="telNextStop" class="text-white">Melakottaiyur Gate</strong></span>
+                        <button onclick="lockCameraOnVehicle()" id="followVehicleBtn" class="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 shrink-0 ml-2">
+                            <i data-lucide="navigation-2" class="w-3 h-3"></i> Lock Cam
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== RIGHT/BOTTOM: LIVE ARRIVALS & NEARBY STOPS SHEET ==================== -->
+        <aside class="w-full lg:w-[420px] xl:w-[450px] h-[46%] lg:h-full bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col z-20 shadow-2xl">
+
+            <!-- Sheet Header & Live Sync Radius Info -->
+            <div class="px-4 py-3 sm:px-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h2 class="font-extrabold text-sm sm:text-base text-navy-900">Live Arrivals Nearby</h2>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping"></span>
+                            REAL-TIME
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">Synced within <span class="font-semibold text-slate-700">1.5 km</span> of Melakottaiyur GPS</p>
+                </div>
+
+                <button onclick="refreshLiveFeed()" id="refreshBtn" class="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 shadow-sm active:scale-95 transition" title="Refresh GPS Telemetry">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Active Sync Banner (Shown when user shares trip or tracks a specific bus/train) -->
+            <div id="activeTrackingBanner" class="hidden bg-gradient-to-r from-navy-900 to-navy-800 text-white px-4 py-2.5 flex items-center justify-between text-xs shrink-0">
+                <div class="flex items-center gap-2 truncate">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                    <span id="activeTrackingText" class="truncate font-medium">Tracking MTC 55K • Sharing live GPS</span>
+                </div>
+                <button onclick="stopTrackingBanner()" class="text-slate-300 hover:text-white font-bold ml-2 shrink-0 underline">Stop</button>
+            </div>
+
+            <!-- Scrollable Live Transit Arrivals List -->
+            <div id="arrivalsList" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 bg-slate-50/40">
+                <!-- Populated dynamically via JS for live ticking ETAs & distances -->
+            </div>
+
+            <!-- Bottom Quick Action Footer -->
+            <div class="p-3 sm:px-5 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-2 text-xs text-slate-600">
+                    <div class="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center font-bold">
+                        <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <div class="font-bold text-navy-900">Safety Guardian</div>
+                        <div class="text-[11px] text-slate-500">Auto-ping family on boarding</div>
+                    </div>
+                </div>
+                <button onclick="openShareModal()" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5">
+                    <i data-lucide="share-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    Share GPS Link
+                </button>
+            </div>
+        </aside>
+    </main>
+
+    <!-- ==================== LIVE SYNC / SHARE LOCATION MODAL ==================== -->
+    <div id="shareModal" class="hidden fixed inset-0 z-50 bg-navy-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 transform transition-all">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                        <i data-lucide="radio" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-extrabold text-lg text-navy-900">Loco Sync Live Beacon</h3>
+                        <p class="text-xs text-slate-500">Real-time GPS & Transit Telemetry Sharing</p>
+                    </div>
+                </div>
+                <button onclick="closeShareModal()" class="p-2 rounded-full hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-2.5 mb-4">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-500 font-medium">Current Corridor</span>
+                    <span class="font-bold text-navy-900">Melakottaiyur → Tambaram</span>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-500 font-medium">GPS Precision</span>
+                    <span class="font-mono font-bold text-emerald-600">12.8398° N, 80.1372° E (±4m)</span>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-500 font-medium">Synced Transit</span>
+                    <span id="modalSyncedVehicle" class="font-bold text-teal-700">MTC 55K • Arriving in 2 mins</span>
+                </div>
+            </div>
+
+            <!-- Copyable Sync Link -->
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Encrypted Live Tracking Link</label>
+            <div class="flex items-center gap-2 mb-5">
+                <input id="syncShareUrl" type="text" readonly value="https://locosync.in/live/CHN-8942-SYNC"
+                    class="flex-1 bg-slate-100 text-slate-700 font-mono text-xs px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none">
+                <button onclick="copySyncLink()" id="copyLinkBtn" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shrink-0">
+                    Copy Link
+                </button>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button onclick="activateLiveBeacon()" class="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-navy-950 font-extrabold text-sm transition shadow-lg shadow-emerald-500/20">
+                    Start Live Sync Broadcast
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== TOAST NOTIFICATION (Replaces alert) ==================== -->
+    <div id="toastBox" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-3">
+        <div class="bg-navy-900 text-white px-4 py-2.5 rounded-full shadow-floating border border-slate-700 flex items-center gap-2 text-xs font-semibold">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="toastMessage">GPS Calibrated</span>
+        </div>
+    </div>
+
+    <!-- ==================== APPLICATION LOGIC & LIVE CANVAS SIMULATION ==================== -->
+    <script>
+        // Initialize Lucide Icons
+        lucide.createIcons();
+
+        // -------------------- STATE & CHENNAI TRANSIT DATA --------------------
+        const state = {
+            filterMode: 'ALL',
+            showRadar: true,
+            selectedVehicleId: null,
+            followSelected: false,
+            zoom: 1,
+            panX: 0,
+            panY: 0,
+            isDragging: false,
+            dragStartX: 0,
+            dragStartY: 0,
+            userPos: { x: 0, y: 0, lat: 12.8398, lng: 80.1372 },
+            radarAngle: 0,
+            plannerCompact: false
+        };
+
+        // Stylized Chennai South Corridor Transit Routes (World Coordinates centered around Melakottaiyur / Tambaram / Kelambakkam / OMR)
+        const routes = [
+            {
+                id: 'R_55K',
+                name: 'Vandalur - Kelambakkam Arterial',
+                mode: 'BUS',
+                color: '#F59E0B', // Amber for MTC Bus
+                points: [
+                    { x: -340, y: -180 }, // Tambaram
+                    { x: -210, y: -90 },  // Vandalur Zoo
+                    { x: -60, y: -20 },   // Kandigai
+                    { x: 0, y: 0 },       // Melakottaiyur (User)
+                    { x: 140, y: 65 },    // Mambakkam
+                    { x: 310, y: 150 }    // Kelambakkam
+                ]
+            },
+            {
+                id: 'R_METRO',
+                name: 'Chennai Metro Blue/Airport Extension',
+                mode: 'METRO',
+                color: '#0EA5E9', // Sky Blue for Chennai Metro
+                points: [
+                    { x: -360, y: -260 },
+                    { x: -250, y: -210 },
+                    { x: -120, y: -150 },
+                    { x: 40, y: -110 },
+                    { x: 220, y: -130 },
+                    { x: 360, y: -170 }
+                ]
+            },
+            {
+                id: 'R_SUBURBAN',
+                name: 'Chennai Beach - Chengalpattu Suburban EMU',
+                mode: 'RAIL',
+                color: '#10B981', // Emerald for Suburban Rail
+                points: [
+                    { x: -320, y: 240 },
+                    { x: -240, y: 110 },
+                    { x: -190, y: -30 },
+                    { x: -210, y: -90 },  // Vandalur Station
+                    { x: -340, y: -180 }, // Tambaram Junction
+                    { x: -390, y: -290 }
+                ]
+            },
+            {
+                id: 'R_OMR',
+                name: 'OMR IT Expressway Shuttle',
+                mode: 'BUS',
+                color: '#F59E0B',
+                points: [
+                    { x: 310, y: 150 },  // Kelambakkam
+                    { x: 290, y: 20 },   // Navalur
+                    { x: 270, y: -90 },  // Sholinganallur
+                    { x: 250, y: -230 }  // Tidel Park / Guindy link
+                ]
+            }
+        ];
+
+        // Landmarks / Transit Hubs on the Map
+        const landmarks = [
+            { name: 'Melakottaiyur', sub: 'Your GPS Hub', x: 0, y: 0, major: true },
+            { name: 'Tambaram Jn', sub: 'Rail • Bus • Metro', x: -340, y: -180, major: true },
+            { name: 'Kelambakkam', sub: 'OMR Junction', x: 310, y: 150, major: true },
+            { name: 'Vandalur', sub: 'Suburban & MTC', x: -210, y: -90, major: false },
+            { name: 'Kandigai', sub: 'Stop • 1.2 km', x: -60, y: -20, major: false },
+            { name: 'Mambakkam', sub: 'Stop • 3.4 km', x: 140, y: 65, major: false },
+            { name: 'Sholinganallur', sub: 'OMR IT Hub', x: 270, y: -90, major: true },
+            { name: 'Airport Metro', sub: 'Blue Line', x: -120, y: -150, major: false }
+        ];
+
+        // Live Moving Vehicles with simulated GPS telemetry
+        const vehicles = [
+            {
+                id: 'V1',
+                code: '55K',
+                title: 'MTC Deluxe 55K',
+                mode: 'BUS',
+                routeId: 'R_55K',
+                routeDesc: 'Kelambakkam → Tambaram',
+                nextStop: 'Melakottaiyur Gate',
+                progress: 0.52,
+                direction: 1,
+                speed: 36,
+                baseSpeed: 0.00045,
+                distanceMeters: 420,
+                etaMins: 2,
+                crowd: 'Seats Avail',
+                crowdColor: 'emerald',
+                lat: 12.8412,
+                lng: 80.1395
+            },
+            {
+                id: 'V2',
+                code: '515',
+                title: 'MTC Express 515',
+                mode: 'BUS',
+                routeId: 'R_55K',
+                routeDesc: 'Tambaram → Mamallapuram',
+                nextStop: 'Kandigai Junction',
+                progress: 0.34,
+                direction: 1,
+                speed: 42,
+                baseSpeed: 0.00052,
+                distanceMeters: 890,
+                etaMins: 4,
+                crowd: 'Moderate',
+                crowdColor: 'amber',
+                lat: 12.8350,
+                lng: 80.1280
+            },
+            {
+                id: 'V3',
+                code: 'CMRL',
+                title: 'Chennai Metro Blue Line',
+                mode: 'METRO',
+                routeId: 'R_METRO',
+                routeDesc: 'Wimco Nagar → Airport Ext',
+                nextStop: 'Vandalur Metro Hub',
+                progress: 0.45,
+                direction: 1,
+                speed: 64,
+                baseSpeed: 0.00075,
+                distanceMeters: 1450,
+                etaMins: 3,
+                crowd: 'Low Crowd',
+                crowdColor: 'emerald',
+                lat: 12.8610,
+                lng: 80.1190
+            },
+            {
+                id: 'V4',
+                code: 'EMU',
+                title: 'Suburban Fast Local',
+                mode: 'RAIL',
+                routeId: 'R_SUBURBAN',
+                routeDesc: 'Chengalpattu → Chennai Beach',
+                nextStop: 'Tambaram Platform 3',
+                progress: 0.62,
+                direction: 1,
+                speed: 58,
+                baseSpeed: 0.00068,
+                distanceMeters: 2100,
+                etaMins: 5,
+                crowd: 'High Crowd',
+                crowdColor: 'rose',
+                lat: 12.8920,
+                lng: 80.0950
+            },
+            {
+                id: 'V5',
+                code: '570X',
+                title: 'MTC AC Volvo 570X',
+                mode: 'BUS',
+                routeId: 'R_OMR',
+                routeDesc: 'Kelambakkam → CMBT via OMR',
+                nextStop: 'Navalur IT Park',
+                progress: 0.25,
+                direction: 1,
+                speed: 44,
+                baseSpeed: 0.00048,
+                distanceMeters: 3200,
+                etaMins: 8,
+                crowd: 'Seats Avail',
+                crowdColor: 'emerald',
+                lat: 12.8150,
+                lng: 80.2210
+            },
+            {
+                id: 'V6',
+                code: '55D',
+                title: 'MTC Feeder 55D',
+                mode: 'BUS',
+                routeId: 'R_55K',
+                routeDesc: 'Tambaram → Melakottaiyur IIITDM',
+                nextStop: 'IIITDM Campus Gate',
+                progress: 0.78,
+                direction: -1,
+                speed: 31,
+                baseSpeed: 0.00041,
+                distanceMeters: 640,
+                etaMins: 3,
+                crowd: 'Moderate',
+                crowdColor: 'amber',
+                lat: 12.8388,
+                lng: 80.1422
+            }
+        ];
+
+        // -------------------- CANVAS RENDERING ENGINE --------------------
+        const canvas = document.getElementById('transitCanvas');
+        const ctx = canvas.getContext('2d');
+        const mapContainer = document.getElementById('mapContainer');
+
+        function resizeCanvas() {
+            const rect = mapContainer.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // Interpolate point along multi-segment polyline
+        function getPointOnRoute(points, t) {
+            const clampedT = Math.max(0, Math.min(1, t));
+            const totalSegments = points.length - 1;
+            const exactSegment = clampedT * totalSegments;
+            const segIndex = Math.min(Math.floor(exactSegment), totalSegments - 1);
+            const segT = exactSegment - segIndex;
+
+            const p1 = points[segIndex];
+            const p2 = points[segIndex + 1];
+            return {
+                x: p1.x + (p2.x - p1.x) * segT,
+                y: p1.y + (p2.y - p1.y) * segT,
+                angle: Math.atan2(p2.y - p1.y, p2.x - p1.x)
+            };
+        }
+
+        // Convert World Coordinates to Screen Coordinates
+        function worldToScreen(wx, wy) {
+            const rect = mapContainer.getBoundingClientRect();
+            const cx = rect.width / 2;
+            const cy = rect.height / 2 + 25; // slight downward offset to clear top search bar
+            return {
+                x: cx + (wx + state.panX) * state.zoom,
+                y: cy + (wy + state.panY) * state.zoom
+            };
+        }
+
+        function screenToWorld(sx, sy) {
+            const rect = mapContainer.getBoundingClientRect();
+            const cx = rect.width / 2;
+            const cy = rect.height / 2 + 25;
+            return {
+                x: (sx - cx) / state.zoom - state.panX,
+                y: (sy - cy) / state.zoom - state.panY
+            };
+        }
+
+        function drawMapGrid(width, height) {
+            ctx.fillStyle = '#081222';
+            ctx.fillRect(0, 0, width, height);
+
+            // Stylized Bay of Bengal coastline on the right edge
+            const coastTop = worldToScreen(430, -450);
+            const coastBottom = worldToScreen(410, 450);
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(coastTop.x, 0);
+            ctx.lineTo(width, 0);
+            ctx.lineTo(width, height);
+            ctx.lineTo(coastBottom.x, height);
+            ctx.closePath();
+            ctx.fillStyle = '#0B1E38';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(6, 182, 212, 0.25)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+
+            // Subtle city street grid lines
+            const gridSpacing = 70 * state.zoom;
+            const offsetX = ((width / 2) + state.panX * state.zoom) % gridSpacing;
+            const offsetY = ((height / 2 + 25) + state.panY * state.zoom) % gridSpacing;
+
+            ctx.strokeStyle = 'rgba(30, 53, 92, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let x = offsetX; x < width; x += gridSpacing) {
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+            }
+            for (let y = offsetY; y < height; y += gridSpacing) {
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+            }
+            ctx.stroke();
+        }
+
+        function drawRoutes() {
+            routes.forEach(route => {
+                const isDimmed = state.filterMode !== 'ALL' && state.filterMode !== route.mode;
+                ctx.save();
+                ctx.beginPath();
+                route.points.forEach((pt, idx) => {
+                    const s = worldToScreen(pt.x, pt.y);
+                    if (idx === 0) ctx.moveTo(s.x, s.y);
+                    else ctx.lineTo(s.x, s.y);
+                });
+
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // Outer glow
+                ctx.strokeStyle = isDimmed ? 'rgba(148, 163, 184, 0.12)' : route.color + '33';
+                ctx.lineWidth = 10 * state.zoom;
+                ctx.stroke();
+
+                // Core route line
+                ctx.strokeStyle = isDimmed ? 'rgba(148, 163, 184, 0.22)' : route.color;
+                ctx.lineWidth = 3.5 * state.zoom;
+                if (route.mode === 'RAIL') {
+                    ctx.setLineDash([8 * state.zoom, 6 * state.zoom]);
+                }
+                ctx.stroke();
+                ctx.restore();
+            });
+        }
+
+        function drawLandmarks() {
+            landmarks.forEach(lm => {
+                const s = worldToScreen(lm.x, lm.y);
+                if (lm.x === 0 && lm.y === 0) return; // Drawn separately as User GPS Pulse
+
+                ctx.save();
+                // Stop node circle
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, (lm.major ? 5.5 : 3.8) * state.zoom, 0, Math.PI * 2);
+                ctx.fillStyle = '#0F172A';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = lm.major ? '#38BDF8' : '#94A3B8';
+                ctx.stroke();
+
+                // Label pill
+                ctx.font = `${lm.major ? '700' : '600'} ${Math.max(10, 11 * state.zoom)}px Inter, sans-serif`;
+                const textWidth = ctx.measureText(lm.name).width;
+                ctx.fillStyle = 'rgba(11, 23, 42, 0.82)';
+                ctx.beginPath();
+                ctx.roundRect(s.x - textWidth / 2 - 6, s.y + 8, textWidth + 12, 18, 6);
+                ctx.fill();
+
+                ctx.fillStyle = lm.major ? '#F8FAFC' : '#CBD5E1';
+                ctx.textAlign = 'center';
+                ctx.fillText(lm.name, s.x, s.y + 20);
+                ctx.restore();
+            });
+        }
+
+        function drawUserGpsBeacon(time) {
+            const s = worldToScreen(state.userPos.x, state.userPos.y);
+
+            // Optional Live GPS Radar Sweep Circle
+            if (state.showRadar) {
+                const radarRadius = 155 * state.zoom;
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, radarRadius, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+                ctx.fill();
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 4]);
+                ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)';
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Rotating radar beam
+                state.radarAngle = (time * 0.0015) % (Math.PI * 2);
+                const grad = ctx.createRadialGradient(s.x, s.y, 5, s.x, s.y, radarRadius);
+                grad.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
+                grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+
+                ctx.beginPath();
+                ctx.moveTo(s.x, s.y);
+                ctx.arc(s.x, s.y, radarRadius, state.radarAngle, state.radarAngle + 0.65);
+                ctx.closePath();
+                ctx.fillStyle = grad;
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // Expanding Pulse Ring
+            const pulseProgress = (time % 2000) / 2000;
+            const pulseRadius = 10 + pulseProgress * 32 * state.zoom;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, pulseRadius, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(16, 185, 129, ${0.45 * (1 - pulseProgress)})`;
+            ctx.fill();
+
+            // Core GPS User Dot
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, 8, 0, Math.PI * 2);
+            ctx.fillStyle = '#10B981';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.stroke();
+
+            // "YOU • GPS" Tag
+            ctx.font = '700 10px Inter, sans-serif';
+            const label = 'YOU • MELAKOTTAIYUR';
+            const w = ctx.measureText(label).width;
+            ctx.fillStyle = '#10B981';
+            ctx.beginPath();
+            ctx.roundRect(s.x - w / 2 - 7, s.y - 28, w + 14, 17, 8);
+            ctx.fill();
+            ctx.fillStyle = '#060D1A';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, s.x, s.y - 16);
+            ctx.restore();
+        }
+
+        function drawVehicles() {
+            vehicles.forEach(v => {
+                if (state.filterMode !== 'ALL' && state.filterMode !== v.mode) return;
+
+                const route = routes.find(r => r.id === v.routeId);
+                if (!route) return;
+
+                const pos = getPointOnRoute(route.points, v.progress);
+                v.screenPos = worldToScreen(pos.x, pos.y);
+                v.worldPos = pos;
+
+                // Camera follow mode
+                if (state.followSelected && state.selectedVehicleId === v.id) {
+                    state.panX = -pos.x;
+                    state.panY = -pos.y;
+                }
+
+                const isSelected = state.selectedVehicleId === v.id;
+                const s = v.screenPos;
+
+                ctx.save();
+
+                // Selection highlight ring
+                if (isSelected) {
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, 24, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+                    ctx.fill();
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = '#38BDF8';
+                    ctx.stroke();
+                }
+
+                // Vehicle Pill Marker
+                const badgeColor = v.mode === 'BUS' ? '#F59E0B' : (v.mode === 'METRO' ? '#0EA5E9' : '#10B981');
+                ctx.fillStyle = badgeColor;
+                ctx.shadowColor = 'rgba(0,0,0,0.45)';
+                ctx.shadowBlur = 8;
+                ctx.beginPath();
+                ctx.roundRect(s.x - 19, s.y - 12, 38, 24, 8);
+                ctx.fill();
+
+                ctx.shadowBlur = 0;
+                ctx.lineWidth = isSelected ? 2.5 : 1.5;
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.stroke();
+
+                // Route Code Text inside Marker
+                ctx.fillStyle = '#060D1A';
+                ctx.font = '800 10px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(v.code, s.x, s.y + 0.5);
+
+                // Live ETA floating micro-tag above vehicle
+                ctx.font = '700 9px JetBrains Mono, monospace';
+                const etaTag = `${v.etaMins}m`;
+                const tw = ctx.measureText(etaTag).width;
+                ctx.fillStyle = '#0F172A';
+                ctx.beginPath();
+                ctx.roundRect(s.x - tw / 2 - 4, s.y - 25, tw + 8, 12, 4);
+                ctx.fill();
+                ctx.fillStyle = '#34D399';
+                ctx.fillText(etaTag, s.x, s.y - 19);
+
+                ctx.restore();
+            });
+        }
+
+        // Main Animation Loop
+        let lastTimestamp = 0;
+        function animate(timestamp) {
+            const dt = timestamp - lastTimestamp;
+            lastTimestamp = timestamp;
+
+            // Update vehicle positions along their routes
+            vehicles.forEach(v => {
+                v.progress += v.baseSpeed * v.direction * (dt ? dt / 16 : 1);
+                if (v.progress >= 1) {
+                    v.progress = 1;
+                    v.direction = -1;
+                } else if (v.progress <= 0) {
+                    v.progress = 0;
+                    v.direction = 1;
+                }
+
+                // Compute live distance to user GPS (0,0)
+                if (v.worldPos) {
+                    const distUnits = Math.hypot(v.worldPos.x - state.userPos.x, v.worldPos.y - state.userPos.y);
+                    v.distanceMeters = Math.max(80, Math.round(distUnits * 11));
+                    v.etaMins = Math.max(1, Math.round(v.distanceMeters / (v.speed * 13)));
+                }
+            });
+
+            const rect = mapContainer.getBoundingClientRect();
+            drawMapGrid(rect.width, rect.height);
+            drawRoutes();
+            drawLandmarks();
+            drawUserGpsBeacon(timestamp);
+            drawVehicles();
+
+            // Update open telemetry card if active
+            if (state.selectedVehicleId) {
+                const selected = vehicles.find(v => v.id === state.selectedVehicleId);
+                if (selected) {
+                    document.getElementById('telEta').textContent = `${selected.etaMins} min${selected.etaMins > 1 ? 's' : ''}`;
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // -------------------- MAP INTERACTIONS (PAN, ZOOM, CLICK VEHICLE) --------------------
+        canvas.addEventListener('mousedown', (e) => {
+            state.isDragging = true;
+            state.dragStartX = e.clientX;
+            state.dragStartY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!state.isDragging) return;
+            const dx = (e.clientX - state.dragStartX) / state.zoom;
+            const dy = (e.clientY - state.dragStartY) / state.zoom;
+            state.panX += dx;
+            state.panY += dy;
+            state.dragStartX = e.clientX;
+            state.dragStartY = e.clientY;
+            state.followSelected = false;
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            state.isDragging = false;
+        });
+
+        // Touch support for mobile map dragging
+        canvas.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                state.isDragging = true;
+                state.dragStartX = e.touches[0].clientX;
+                state.dragStartY = e.touches[0].clientY;
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!state.isDragging || e.touches.length !== 1) return;
+            const dx = (e.touches[0].clientX - state.dragStartX) / state.zoom;
+            const dy = (e.touches[0].clientY - state.dragStartY) / state.zoom;
+            state.panX += dx;
+            state.panY += dy;
+            state.dragStartX = e.touches[0].clientX;
+            state.dragStartY = e.touches[0].clientY;
+            state.followSelected = false;
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', () => {
+            state.isDragging = false;
+        });
+
+        // Click on canvas to select a vehicle marker
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            let hitVehicle = null;
+            for (const v of vehicles) {
+                if (state.filterMode !== 'ALL' && state.filterMode !== v.mode) continue;
+                if (!v.screenPos) continue;
+                const d = Math.hypot(clickX - v.screenPos.x, clickY - v.screenPos.y);
+                if (d <= 26) {
+                    hitVehicle = v;
+                    break;
+                }
+            }
+
+            if (hitVehicle) {
+                selectVehicle(hitVehicle.id);
+            }
+        });
+
+        function selectVehicle(vehicleId) {
+            const v = vehicles.find(item => item.id === vehicleId);
+            if (!v) return;
+            state.selectedVehicleId = v.id;
+
+            const card = document.getElementById('vehicleTelemetryCard');
+            const badge = document.getElementById('telModeBadge');
+            card.classList.remove('hidden');
+
+            badge.textContent = v.code;
+            badge.className = 'w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-xs border ';
+            if (v.mode === 'BUS') {
+                badge.className += 'bg-amber-500/20 border-amber-400/40 text-amber-400';
+            } else if (v.mode === 'METRO') {
+                badge.className += 'bg-sky-500/20 border-sky-400/40 text-sky-400';
+            } else {
+                badge.className += 'bg-emerald-500/20 border-emerald-400/40 text-emerald-400';
+            }
+
+            document.getElementById('telTitle').textContent = v.title;
+            document.getElementById('telRoute').textContent = v.routeDesc;
+            document.getElementById('telSpeed').textContent = `${v.speed} km/h`;
+            document.getElementById('telEta').textContent = `${v.etaMins} min${v.etaMins > 1 ? 's' : ''}`;
+            document.getElementById('telCrowd').textContent = v.crowd;
+            document.getElementById('telNextStop').textContent = v.nextStop;
+
+            // Update share modal context too
+            document.getElementById('modalSyncedVehicle').textContent = `${v.title} • Arriving in ${v.etaMins} mins`;
+            renderArrivalsList();
+        }
+
+        function closeVehicleTelemetry() {
+            state.selectedVehicleId = null;
+            state.followSelected = false;
+            document.getElementById('vehicleTelemetryCard').classList.add('hidden');
+            renderArrivalsList();
+        }
+
+        function lockCameraOnVehicle() {
+            state.followSelected = !state.followSelected;
+            const btn = document.getElementById('followVehicleBtn');
+            if (state.followSelected) {
+                btn.innerHTML = `<i data-lucide="lock" class="w-3 h-3"></i> Locked`;
+                showToast('Camera locked onto live vehicle GPS');
+            } else {
+                btn.innerHTML = `<i data-lucide="navigation-2" class="w-3 h-3"></i> Lock Cam`;
+                showToast('Camera unlocked');
+            }
+            lucide.createIcons();
+        }
+
+        // -------------------- LIVE ARRIVALS SHEET RENDERER --------------------
+        function renderArrivalsList() {
+            const container = document.getElementById('arrivalsList');
+            const filtered = vehicles
+                .filter(v => state.filterMode === 'ALL' || v.mode === state.filterMode)
+                .sort((a, b) => a.etaMins - b.etaMins);
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-10 px-4">
+                        <p class="text-sm font-bold text-slate-600">No active vehicles in this mode</p>
+                        <p class="text-xs text-slate-400 mt-1">Switch filter pills above to view all Chennai transit.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(v => {
+                const isSelected = state.selectedVehicleId === v.id;
+                const modeStyles = v.mode === 'BUS'
+                    ? { bg: 'bg-amber-500', text: 'text-amber-700', light: 'bg-amber-50', label: 'MTC BUS' }
+                    : v.mode === 'METRO'
+                    ? { bg: 'bg-sky-500', text: 'text-sky-700', light: 'bg-sky-50', label: 'CMRL METRO' }
+                    : { bg: 'bg-emerald-600', text: 'text-emerald-700', light: 'bg-emerald-50', label: 'SUBURBAN' };
+
+                const crowdBadge = v.crowdColor === 'emerald'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : v.crowdColor === 'amber'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200';
+
+                return `
+                    <div onclick="selectVehicle('${v.id}')"
+                        class="cursor-pointer rounded-2xl p-3.5 transition-all border ${isSelected ? 'bg-teal-50/60 border-teal-500 shadow-md' : 'bg-white hover:bg-slate-50 border-slate-200/90 shadow-soft'}">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <!-- Route Badge -->
+                                <div class="w-12 h-12 rounded-2xl ${modeStyles.bg} text-navy-950 font-extrabold text-sm flex flex-col items-center justify-center shrink-0 shadow-sm">
+                                    <span>${v.code}</span>
+                                    <span class="text-[8px] font-bold uppercase tracking-tighter opacity-80">${v.mode}</span>
+                                </div>
+
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5">
+                                        <h3 class="font-bold text-sm text-navy-900 truncate">${v.title}</h3>
+                                    </div>
+                                    <p class="text-xs text-slate-500 truncate mt-0.5">${v.routeDesc}</p>
+                                    <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                                            <i data-lucide="navigation" class="w-3 h-3"></i>
+                                            ${v.distanceMeters >= 1000 ? (v.distanceMeters / 1000).toFixed(1) + ' km' : v.distanceMeters + 'm'} away
+                                        </span>
+                                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border ${crowdBadge}">
+                                            ${v.crowd}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Live ETA Column -->
+                            <div class="text-right shrink-0">
+                                <div class="inline-flex items-baseline gap-0.5 text-emerald-600 font-extrabold">
+                                    <span class="text-xl font-mono">${v.etaMins}</span>
+                                    <span class="text-xs">min</span>
+                                </div>
+                                <div class="text-[10px] font-semibold text-slate-400">GPS Live</div>
+                                <button onclick="event.stopPropagation(); startLiveTripSync('${v.id}')"
+                                    class="mt-1.5 px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-teal-700 text-white text-[11px] font-bold transition">
+                                    Track Live
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // -------------------- UI CONTROLS & INTERACTIVE ACTIONS --------------------
+        function setTransitFilter(mode) {
+            state.filterMode = mode;
+            document.querySelectorAll('.mode-pill').forEach(btn => {
+                if (btn.dataset.mode === mode) {
+                    btn.className = 'mode-pill active shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white shadow-sm transition';
+                } else {
+                    btn.className = 'mode-pill shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+                }
+            });
+            renderArrivalsList();
+            showToast(`Filter: ${mode === 'ALL' ? 'All Chennai Transit' : mode}`);
+        }
+
+        function toggleGpsRadar() {
+            state.showRadar = !state.showRadar;
+            const btn = document.getElementById('radarToggleBtn');
+            if (state.showRadar) {
+                btn.classList.add('bg-teal-50', 'border-teal-200', 'text-teal-800');
+                btn.classList.remove('bg-slate-100', 'border-transparent', 'text-slate-600');
+                showToast('Live GPS Radar Overlay ON');
+            } else {
+                btn.classList.remove('bg-teal-50', 'border-teal-200', 'text-teal-800');
+                btn.classList.add('bg-slate-100', 'border-transparent', 'text-slate-600');
+                showToast('Live GPS Radar Overlay OFF');
+            }
+        }
+
+        function swapLocations() {
+            const fromEl = document.getElementById('fromInput');
+            const toEl = document.getElementById('toInput');
+            const temp = fromEl.value;
+            fromEl.value = toEl.value;
+            toEl.value = temp;
+            showToast('Route origin & destination swapped');
+        }
+
+        function selectHub(hubName) {
+            document.getElementById('toInput').value = hubName;
+            showToast(`Destination set to ${hubName}`);
+        }
+
+        function useCurrentGpsOrigin() {
+            document.getElementById('fromInput').value = 'Melakottaiyur (Current GPS)';
+            recenterToUser();
+            showToast('Origin synced to live GPS (±4m)');
+        }
+
+        function clearDestination() {
+            const toEl = document.getElementById('toInput');
+            toEl.value = '';
+            toEl.focus();
+        }
+
+        function togglePlannerCompact() {
+            state.plannerCompact = !state.plannerCompact;
+            const body = document.getElementById('plannerBody');
+            const btn = document.getElementById('plannerToggleBtn');
+            if (state.plannerCompact) {
+                body.classList.add('hidden');
+                btn.textContent = 'Show Planner';
+            } else {
+                body.classList.remove('hidden');
+                btn.textContent = 'Hide Planner';
+            }
+        }
+
+        function recenterToUser() {
+            state.followSelected = false;
+            state.panX = 0;
+            state.panY = 0;
+            state.zoom = 1;
+            showToast('Centered on Melakottaiyur GPS');
+        }
+
+        function adjustZoom(delta) {
+            state.zoom = Math.max(0.65, Math.min(2.0, state.zoom + delta));
+        }
+
+        function triggerGpsRecalibration() {
+            const jitterLat = (12.8398 + (Math.random() - 0.5) * 0.0004).toFixed(4);
+            const jitterLng = (80.1372 + (Math.random() - 0.5) * 0.0004).toFixed(4);
+            document.getElementById('userCoordsDisplay').textContent = `${jitterLat}° N, ${jitterLng}° E`;
+            showToast('Satellite GPS Lock Refreshed (±4m accuracy)');
+        }
+
+        function refreshLiveFeed() {
+            const icon = document.querySelector('#refreshBtn svg');
+            if (icon) icon.classList.add('animate-spin');
+            setTimeout(() => {
+                if (icon) icon.classList.remove('animate-spin');
+                renderArrivalsList();
+                showToast('Live transit telemetry updated');
+            }, 500);
+        }
+
+        function startLiveTripSync(vehicleId) {
+            selectVehicle(vehicleId);
+            state.followSelected = true;
+            const v = vehicles.find(item => item.id === vehicleId);
+            const banner = document.getElementById('activeTrackingBanner');
+            const text = document.getElementById('activeTrackingText');
+            banner.classList.remove('hidden');
+            text.textContent = `Live Syncing ${v.title} (${v.etaMins}m away) • GPS Broadcast Ready`;
+            showToast(`Tracking ${v.title} live on map`);
+        }
+
+        function stopTrackingBanner() {
+            document.getElementById('activeTrackingBanner').classList.add('hidden');
+            state.followSelected = false;
+            showToast('Stopped live trip sync');
+        }
+
+        // -------------------- SHARE MODAL & CLIPBOARD --------------------
+        function openShareModal() {
+            document.getElementById('shareModal').classList.remove('hidden');
+        }
+
+        function closeShareModal() {
+            document.getElementById('shareModal').classList.add('hidden');
+        }
+
+        function copySyncLink() {
+            const input = document.getElementById('syncShareUrl');
+            input.select();
+            input.setSelectionRange(0, 99999);
+            document.execCommand('copy');
+            const btn = document.getElementById('copyLinkBtn');
+            btn.textContent = 'Copied!';
+            setTimeout(() => btn.textContent = 'Copy Link', 2000);
+            showToast('Live GPS Sync link copied to clipboard');
+        }
+
+        function activateLiveBeacon() {
+            closeShareModal();
+            const banner = document.getElementById('activeTrackingBanner');
+            const text = document.getElementById('activeTrackingText');
+            banner.classList.remove('hidden');
+            text.textContent = 'Live GPS Beacon Broadcasting • Family & Friends Synced';
+            showToast('Live GPS Beacon is now active!');
+        }
+
+        // Toast Helper
+        let toastTimeout;
+        function showToast(msg) {
+            const box = document.getElementById('toastBox');
+            document.getElementById('toastMessage').textContent = msg;
+            box.classList.remove('opacity-0', 'translate-y-3');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                box.classList.add('opacity-0', 'translate-y-3');
+            }, 2600);
+        }
+
+        // -------------------- INITIALIZE ON WINDOW LOAD --------------------
+        window.onload = function () {
+            resizeCanvas();
+            renderArrivalsList();
+            requestAnimationFrame(animate);
+
+            // Periodically refresh live distances & ETAs in the arrival sheet
+            setInterval(() => {
+                renderArrivalsList();
+            }, 4000);
+        };
+    </script>
+</body>
+</html>
